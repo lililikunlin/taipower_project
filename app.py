@@ -26,6 +26,18 @@ TEST_PRED_PATH = "test_predictions.csv"
 
 
 def setup_chinese_font():
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    # 優先讀取專案資料夾內附的字型檔（Render Linux 環境用）
+    for fname in ["font.ttf", "font.ttc", "NotoSansTC-Regular.ttf", "msjh.ttc"]:
+        fpath = os.path.join(base_dir, fname)
+        if os.path.exists(fpath):
+            fm.fontManager.addfont(fpath)
+            prop = fm.FontProperties(fname=fpath)
+            plt.rcParams["font.sans-serif"] = [prop.get_name(), "DejaVu Sans"]
+            plt.rcParams["axes.unicode_minus"] = False
+            return
+
+    # 備用：本機系統字型
     available = {f.name for f in fm.fontManager.ttflist}
     for name in [
         "Microsoft JhengHei",
@@ -41,6 +53,7 @@ def setup_chinese_font():
             plt.rcParams["font.sans-serif"] = [name, "DejaVu Sans"]
             plt.rcParams["axes.unicode_minus"] = False
             return
+    plt.rcParams["axes.unicode_minus"] = False
 
 
 setup_chinese_font()
