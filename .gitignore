@@ -1,0 +1,24 @@
+# Python 虛擬環境
+.venv/
+venv/
+env/
+
+# Python 快取與編譯檔
+__pycache__/
+*.py[cod]
+*$py.class
+
+# 環境變數與私密設定
+.env
+*.local
+
+# IDE 與作業系統暫存檔
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 暫存與紀錄檔
+*.log
+.gradio/

@@ -1,0 +1,209 @@
+{
+  "project_title": "台灣每日尖峰電力負載與供電能力雙模型預測系統",
+  "data_source": "https://data.gov.tw/dataset/19995",
+  "data_range": "2025-01-01 ~ 2026-11-29",
+  "total_rows_raw": 698,
+  "train_rows": 532,
+  "test_rows": 152,
+  "split_date": "2026-07-01",
+  "load_model_name": "Ridge (alpha=3.0)",
+  "load_metrics": {
+    "CV_MAE": 140.84,
+    "MAE": 115.16,
+    "RMSE": 149.54,
+    "MAPE": 3.27,
+    "R2": 0.8256
+  },
+  "load_all_models": [
+    {
+      "Model": "Naive (lag_7)",
+      "CV_MAE": 166.52,
+      "Test_MAE": 190.6,
+      "Test_RMSE": 260.91,
+      "Test_MAPE": 5.52,
+      "Test_R2": 0.4691
+    },
+    {
+      "Model": "Ridge (alpha=3.0)",
+      "CV_MAE": 140.84,
+      "Test_MAE": 115.16,
+      "Test_RMSE": 149.54,
+      "Test_MAPE": 3.27,
+      "Test_R2": 0.8256
+    },
+    {
+      "Model": "RandomForest",
+      "CV_MAE": 172.43,
+      "Test_MAE": 117.37,
+      "Test_RMSE": 150.87,
+      "Test_MAPE": 3.34,
+      "Test_R2": 0.8225
+    },
+    {
+      "Model": "GradientBoosting",
+      "CV_MAE": 188.58,
+      "Test_MAE": 128.39,
+      "Test_RMSE": 163.3,
+      "Test_MAPE": 3.57,
+      "Test_R2": 0.792
+    },
+    {
+      "Model": "HistGradientBoosting",
+      "CV_MAE": 193.49,
+      "Test_MAE": 119.11,
+      "Test_RMSE": 154.51,
+      "Test_MAPE": 3.36,
+      "Test_R2": 0.8138
+    }
+  ],
+  "load_feature_cols": [
+    "month",
+    "dow",
+    "is_weekend",
+    "is_summer",
+    "sin_doy",
+    "cos_doy",
+    "sin_dow",
+    "cos_dow",
+    "lag_1",
+    "lag_2",
+    "lag_7",
+    "lag_14",
+    "roll_mean_7",
+    "roll_std_7",
+    "diff_1_7"
+  ],
+  "supply_model_name": "Ridge (alpha=30.0)",
+  "supply_metrics": {
+    "CV_MAE": 238.69,
+    "MAE": 183.05,
+    "RMSE": 226.82,
+    "MAPE": 4.19,
+    "R2": 0.7393
+  },
+  "supply_all_models": [
+    {
+      "Model": "Naive (sup_lag_7)",
+      "CV_MAE": 267.57,
+      "Test_MAE": 241.12,
+      "Test_RMSE": 313.97,
+      "Test_MAPE": 5.61,
+      "Test_R2": 0.5004
+    },
+    {
+      "Model": "Ridge (alpha=30.0)",
+      "CV_MAE": 238.69,
+      "Test_MAE": 183.05,
+      "Test_RMSE": 226.82,
+      "Test_MAPE": 4.19,
+      "Test_R2": 0.7393
+    },
+    {
+      "Model": "RandomForest",
+      "CV_MAE": 284.52,
+      "Test_MAE": 181.39,
+      "Test_RMSE": 232.65,
+      "Test_MAPE": 4.18,
+      "Test_R2": 0.7257
+    },
+    {
+      "Model": "GradientBoosting",
+      "CV_MAE": 319.59,
+      "Test_MAE": 182.6,
+      "Test_RMSE": 235.56,
+      "Test_MAPE": 4.19,
+      "Test_R2": 0.7188
+    },
+    {
+      "Model": "HistGradientBoosting",
+      "CV_MAE": 296.28,
+      "Test_MAE": 188.57,
+      "Test_RMSE": 240.58,
+      "Test_MAPE": 4.3,
+      "Test_R2": 0.7067
+    }
+  ],
+  "supply_feature_cols": [
+    "month",
+    "dow",
+    "is_weekend",
+    "is_summer",
+    "sin_doy",
+    "cos_doy",
+    "sin_dow",
+    "cos_dow",
+    "sup_lag_1",
+    "sup_lag_2",
+    "sup_lag_7",
+    "sup_lag_14",
+    "sup_roll_mean_7",
+    "sup_roll_std_7",
+    "sup_diff_1_7"
+  ],
+  "presets": {
+    "夏季高溫平日": {
+      "date": "2026-07-16",
+      "lag_1": 4029.4,
+      "lag_2": 4003.8,
+      "lag_7": 4058.6,
+      "lag_14": 4058.2,
+      "roll_mean_7": 3756.2,
+      "roll_std_7": 398.1,
+      "sup_lag_1": 4916.9,
+      "sup_lag_2": 4936.2,
+      "sup_lag_7": 4938.2,
+      "sup_lag_14": 4879.9,
+      "sup_roll_mean_7": 4601.7,
+      "sup_roll_std_7": 565.2,
+      "note": "參考歷史日 2026-07-16（實際負載 4117.4／供電 4796.0 萬瓩）"
+    },
+    "冬季一般平日": {
+      "date": "2026-01-19",
+      "lag_1": 2760.7,
+      "lag_2": 2818.8,
+      "lag_7": 3018.4,
+      "lag_14": 2963.0,
+      "roll_mean_7": 2951.7,
+      "roll_std_7": 112.1,
+      "sup_lag_1": 3279.7,
+      "sup_lag_2": 3328.0,
+      "sup_lag_7": 3746.0,
+      "sup_lag_14": 3377.6,
+      "sup_roll_mean_7": 3507.7,
+      "sup_roll_std_7": 200.0,
+      "note": "參考歷史日 2026-01-19（實際負載 3015.1／供電 3549.0 萬瓩）"
+    },
+    "夏季一般週末": {
+      "date": "2025-08-24",
+      "lag_1": 3512.5,
+      "lag_2": 3931.6,
+      "lag_7": 3344.7,
+      "lag_14": 3322.1,
+      "roll_mean_7": 3801.3,
+      "roll_std_7": 262.0,
+      "sup_lag_1": 4697.9,
+      "sup_lag_2": 4746.7,
+      "sup_lag_7": 3614.1,
+      "sup_lag_14": 3824.6,
+      "sup_roll_mean_7": 4561.4,
+      "sup_roll_std_7": 418.8,
+      "note": "參考歷史日 2025-08-24（實際負載 3379.7／供電 4359.0 萬瓩）"
+    },
+    "資料隔日預估 (2026-11-30)": {
+      "date": "2026-11-30",
+      "lag_1": 2782.9,
+      "lag_2": 2798.2,
+      "lag_7": 3221.6,
+      "lag_14": 3373.4,
+      "roll_mean_7": 3086.5,
+      "roll_std_7": 205.3,
+      "sup_lag_1": 3313.2,
+      "sup_lag_2": 3603.6,
+      "sup_lag_7": 3846.0,
+      "sup_lag_14": 4007.3,
+      "sup_roll_mean_7": 3847.6,
+      "sup_roll_std_7": 295.7,
+      "note": "依 CSV 最後 14 日自動計算，預測 2026-11-30（原始檔缺該日）"
+    }
+  }
+}
