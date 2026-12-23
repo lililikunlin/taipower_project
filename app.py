@@ -459,4 +459,5 @@ with gr.Blocks(title="台灣每日尖峰電力負載與供電能力預測系統"
 
 
 if __name__ == "__main__":
-    demo.launch()
+    port = int(os.environ.get("PORT", 7860))
+    demo.launch(server_name="0.0.0.0", server_port=port)
