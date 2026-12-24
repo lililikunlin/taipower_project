@@ -98,6 +98,9 @@ body, .gradio-container {
   box-sizing: border-box;
   font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif;
 }
+#in_date_hidden {
+    display: none !important;
+}
 """
 
 
@@ -115,7 +118,11 @@ def build_feature_rows(
     date_str, lag_1, lag_2, lag_7, lag_14, rm7, rs7,
     sup_lag_1, sup_lag_2, sup_lag_7, sup_lag_14, sup_rm7, sup_rs7,
 ):
-    dt = datetime.strptime(date_str.strip(), "%Y-%m-%d")
+    if not date_str:
+        raise ValueError("請先選擇預測目標日期。")
+    dt = datetime.strptime(str(date_str).strip()[:10], "%Y-%m-%d")
+    if not (datetime(2025, 1, 15) <= dt <= datetime(2026, 11, 30)):
+        raise ValueError("預測目標日期必須介於 2025-01-15 ~ 2026-11-30。")
     month = dt.month
     dow = dt.weekday()
     doy = dt.timetuple().tm_yday
@@ -410,7 +417,22 @@ with gr.Blocks(title="台灣每日尖峰電力負載與供電能力預測系統"
 
             with gr.Row():
                 with gr.Column(scale=1):
-                    in_date = gr.Textbox(label="預測目標日期 (YYYY-MM-DD)", value=dp["date"])
+                    gr.HTML(
+                        f"""
+                        <div style="margin-bottom: 6px;">
+                        <label for="date_picker_ui" style="display:block; font-size:0.875rem; font-weight:600; color:#374151; margin-bottom:6px;">
+                            預測目標日期
+                        </label>
+                        <input type="date" id="date_picker_ui" value="{dp["date"]}"
+                                min="2025-01-15" max="2026-11-30"
+                                style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:8px; background:#ffffff; color:#111827; font-size:0.95rem; box-sizing:border-box;" />
+                        <div style="font-size:0.78rem; color:#6b7280; margin-top:4px;">
+                            可選範圍：2025-01-15 ~ 2026-11-30（其餘日期已鎖定；預設隔日預估為 2026-11-30）
+                        </div>
+                        </div>
+                        """
+                    )
+                    in_date = gr.Textbox(value=dp["date"], elem_id="in_date_hidden", container=False)
                     with gr.Accordion("尖峰負載歷史輸入（模型一：預測用電需求）", open=True):
                         with gr.Row():
                             in_l1 = gr.Number(label="前 1 日負載 lag_1", value=dp["lag_1"])
@@ -449,12 +471,49 @@ with gr.Blocks(title="台灣每日尖峰電力負載與供電能力預測系統"
                 in_s1, in_s2, in_s7, in_s14, in_srm7, in_srs7,
                 in_override_en, in_override_val,
             ]
-            btn_s1.click(fn=lambda: apply_preset("夏季高溫平日"), outputs=input_fields + [preset_note])
-            btn_s2.click(fn=lambda: apply_preset("冬季一般平日"), outputs=input_fields + [preset_note])
-            btn_s3.click(fn=lambda: apply_preset("夏季一般週末"), outputs=input_fields + [preset_note])
-            btn_s4.click(fn=lambda: apply_preset("資料隔日預估 (2026-11-30)"), outputs=input_fields + [preset_note])
+            sync_date_js = """
+            (val) => {
+                const picker = document.getElementById('date_picker_ui');
+                if (picker && val) {
+                    picker.value = String(val).trim().slice(0, 10);
+                }
+            }
+            """
+            bind_date_js = """
+            () => {
+                const picker = document.getElementById('date_picker_ui');
+                if (!picker || picker.dataset.bound) return;
+                picker.dataset.bound = '1';
+                picker.addEventListener('change', () => {
+                    const el = document.querySelector('#in_date_hidden textarea, #in_date_hidden input');
+                    if (!el) return;
+                    const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+                    const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+                    setter.call(el, picker.value);
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                });
+            }
+            """
+
+            btn_s1.click(fn=lambda: apply_preset("夏季高溫平日"), outputs=input_fields + [preset_note]).then(
+                fn=None, inputs=[in_date], js=sync_date_js
+            ).then(fn=predict_scenario, inputs=input_fields, outputs=[out_html, out_plot])
+
+            btn_s2.click(fn=lambda: apply_preset("冬季一般平日"), outputs=input_fields + [preset_note]).then(
+                fn=None, inputs=[in_date], js=sync_date_js
+            ).then(fn=predict_scenario, inputs=input_fields, outputs=[out_html, out_plot])
+
+            btn_s3.click(fn=lambda: apply_preset("夏季一般週末"), outputs=input_fields + [preset_note]).then(
+                fn=None, inputs=[in_date], js=sync_date_js
+            ).then(fn=predict_scenario, inputs=input_fields, outputs=[out_html, out_plot])
+
+            btn_s4.click(fn=lambda: apply_preset("資料隔日預估 (2026-11-30)"), outputs=input_fields + [preset_note]).then(
+                fn=None, inputs=[in_date], js=sync_date_js
+            ).then(fn=predict_scenario, inputs=input_fields, outputs=[out_html, out_plot])
+
             btn_predict.click(fn=predict_scenario, inputs=input_fields, outputs=[out_html, out_plot])
             demo.load(fn=None, js=FORCE_LIGHT_JS)
+            demo.load(fn=None, js=bind_date_js)
             demo.load(fn=predict_scenario, inputs=input_fields, outputs=[out_html, out_plot])
 
         with gr.Tab("歷史測試集回測 (2026/07-11)"):
