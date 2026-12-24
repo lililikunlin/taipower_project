@@ -23,6 +23,7 @@ LOAD_MODEL_PATH = "best_load_model.joblib"
 SUPPLY_MODEL_PATH = "best_supply_model.joblib"
 META_PATH = "model_meta.json"
 TEST_PRED_PATH = "test_predictions.csv"
+RAW_CSV_PATH = "台灣電力公司過去電力供需資訊dataset19995.csv"
 
 
 def setup_chinese_font():
@@ -68,6 +69,12 @@ with open(META_PATH, "r", encoding="utf-8") as f:
     META = json.load(f)
 TEST_DF = pd.read_csv(TEST_PRED_PATH, encoding="utf-8-sig")
 TEST_DF["dt"] = pd.to_datetime(TEST_DF["date"])
+
+RAW_DF = pd.read_csv(RAW_CSV_PATH, encoding="utf-8-sig")
+RAW_DF["dt"] = pd.to_datetime(RAW_DF["日期"].astype(str), format="%Y%m%d")
+RAW_DF = RAW_DF.sort_values("dt").set_index("dt")
+LOAD_SERIES = RAW_DF["尖峰負載(萬瓩)"].astype(float)
+SUP_SERIES = RAW_DF["淨尖峰供電能力(萬瓩)"].astype(float)
 
 LOAD_COLS = META["load_feature_cols"]
 SUP_COLS = META["supply_feature_cols"]
@@ -286,6 +293,45 @@ def apply_preset(preset_name: str):
         False, p["sup_roll_mean_7"], note_md,
     )
 
+def autofill_from_date(date_str: str):
+    if not date_str:
+        return [gr.update()] * 16
+    try:
+        dt = pd.Timestamp(str(date_str).strip()[:10])
+    except Exception:
+        return [gr.update()] * 16
+
+    if not (pd.Timestamp("2025-01-15") <= dt <= pd.Timestamp("2026-11-30")):
+        return [gr.update()] * 16
+
+    # 嚴格只取目標日前的歷史資料（防資料洩漏）
+    l1 = float(LOAD_SERIES.loc[dt - pd.Timedelta(days=1)])
+    l2 = float(LOAD_SERIES.loc[dt - pd.Timedelta(days=2)])
+    l7 = float(LOAD_SERIES.loc[dt - pd.Timedelta(days=7)])
+    l14 = float(LOAD_SERIES.loc[dt - pd.Timedelta(days=14)])
+    l_win = LOAD_SERIES.loc[dt - pd.Timedelta(days=7):dt - pd.Timedelta(days=1)]
+    l_rm7, l_rs7 = round(float(l_win.mean()), 1), round(float(l_win.std()), 1)
+
+    s1 = float(SUP_SERIES.loc[dt - pd.Timedelta(days=1)])
+    s2 = float(SUP_SERIES.loc[dt - pd.Timedelta(days=2)])
+    s7 = float(SUP_SERIES.loc[dt - pd.Timedelta(days=7)])
+    s14 = float(SUP_SERIES.loc[dt - pd.Timedelta(days=14)])
+    s_win = SUP_SERIES.loc[dt - pd.Timedelta(days=7):dt - pd.Timedelta(days=1)]
+    s_rm7, s_rs7 = round(float(s_win.mean()), 1), round(float(s_win.std()), 1)
+
+    if dt in LOAD_SERIES.index:
+        act_l = float(LOAD_SERIES.loc[dt])
+        act_s = float(SUP_SERIES.loc[dt])
+        note_md = f"**已載入日期「{dt.strftime('%Y-%m-%d')}」**：自動帶入前 1～14 日歷史數值（當日實際負載 {act_l:,.1f} / 供電 {act_s:,.1f} 萬瓩）"
+    else:
+        note_md = f"**已載入日期「{dt.strftime('%Y-%m-%d')}」**：資料集隔日預估，已自動帶入前 1～14 日歷史數值"
+
+    return (
+        dt.strftime("%Y-%m-%d"),
+        round(l1, 1), round(l2, 1), round(l7, 1), round(l14, 1), l_rm7, l_rs7,
+        round(s1, 1), round(s2, 1), round(s7, 1), round(s14, 1), s_rm7, s_rs7,
+        False, s_rm7, note_md,
+    )
 
 def run_backtest(selected_date: str):
     matched = TEST_DF[TEST_DF["date"] == selected_date]
@@ -510,6 +556,16 @@ with gr.Blocks(title="台灣每日尖峰電力負載與供電能力預測系統"
             btn_s4.click(fn=lambda: apply_preset("資料隔日預估 (2026-11-30)"), outputs=input_fields + [preset_note]).then(
                 fn=None, inputs=[in_date], js=sync_date_js
             ).then(fn=predict_scenario, inputs=input_fields, outputs=[out_html, out_plot])
+
+            in_date.change(
+                fn=autofill_from_date,
+                inputs=[in_date],
+                outputs=input_fields + [preset_note],
+            ).then(
+                fn=predict_scenario,
+                inputs=input_fields,
+                outputs=[out_html, out_plot],
+            )
 
             btn_predict.click(fn=predict_scenario, inputs=input_fields, outputs=[out_html, out_plot])
             demo.load(fn=None, js=FORCE_LIGHT_JS)
