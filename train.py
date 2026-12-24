@@ -18,7 +18,7 @@ import warnings
 
 import joblib
 import matplotlib
-matplotlib.use("Agg")
+matplotlib.use("Agg")  # 使用非互動式後端，避免伺服器環境跳出視窗錯誤
 import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
 import matplotlib.font_manager as fm
@@ -36,8 +36,9 @@ from sklearn.model_selection import TimeSeriesSplit, cross_val_score
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-warnings.filterwarnings("ignore", category=UserWarning)
+warnings.filterwarnings("ignore", category=UserWarning)  # 忽略非關鍵的使用者警告訊息
 
+# 檔案路徑常數設定
 DATA_PATH = "台灣電力公司過去電力供需資訊dataset19995.csv"
 OUTPUT_DIR = "outputs"
 LOAD_MODEL_PATH = "best_load_model.joblib"
@@ -45,24 +46,29 @@ SUPPLY_MODEL_PATH = "best_supply_model.joblib"
 META_PATH = "model_meta.json"
 TEST_PRED_PATH = "test_predictions.csv"
 
+# 目標欄位與時間序列切分日
 TARGET_LOAD_COL = "尖峰負載(萬瓩)"
 TARGET_SUPPLY_COL = "淨尖峰供電能力(萬瓩)"
 RESERVE_RATE_COL = "備轉容量率(%)"
-SPLIT_DATE = "2026-07-01"
+SPLIT_DATE = "2026-07-01"  # 此日期之前為訓練集，之後（含）為留出測試集
 
+# 日曆週期特徵欄位（兩模型共用）
 CALENDAR_COLS = [
     "month", "dow", "is_weekend", "is_summer",
     "sin_doy", "cos_doy", "sin_dow", "cos_dow",
 ]
+# 負載模型特徵欄位
 LOAD_FEATURE_COLS = CALENDAR_COLS + [
     "lag_1", "lag_2", "lag_7", "lag_14",
     "roll_mean_7", "roll_std_7", "diff_1_7",
 ]
+# 供電模型特徵欄位
 SUPPLY_FEATURE_COLS = CALENDAR_COLS + [
     "sup_lag_1", "sup_lag_2", "sup_lag_7", "sup_lag_14",
     "sup_roll_mean_7", "sup_roll_std_7", "sup_diff_1_7",
 ]
 
+# 特徵名稱對照中文標籤（繪製重要度圖表用）
 FEATURE_LABELS_ZH = {
     "month": "月份 (month)",
     "dow": "星期幾 (dow)",
@@ -83,6 +89,7 @@ FEATURE_LABELS_ZH = {
 
 
 def setup_chinese_font() -> str:
+    # 掃描系統已安裝字型，自動挑選可用的繁體中文字型
     available = {f.name for f in fm.fontManager.ttflist}
     for name in [
         "Microsoft JhengHei",
@@ -96,33 +103,39 @@ def setup_chinese_font() -> str:
     ]:
         if name in available:
             plt.rcParams["font.sans-serif"] = [name, "DejaVu Sans"]
-            plt.rcParams["axes.unicode_minus"] = False
+            plt.rcParams["axes.unicode_minus"] = False  # 正常顯示負號
             return name
     plt.rcParams["axes.unicode_minus"] = False
     return "DejaVu Sans"
 
 
 def load_and_clean_data(csv_path: str) -> pd.DataFrame:
+    # 讀取原始 CSV 並去除欄位前後空白
     df = pd.read_csv(csv_path, encoding="utf-8-sig")
     df.columns = [c.strip() for c in df.columns]
+    # 將日期欄位轉成 datetime，依時間排序並移除重複日期
     df["dt"] = pd.to_datetime(df["日期"].astype(str), format="%Y%m%d")
     df = df.sort_values("dt").drop_duplicates(subset=["dt"]).reset_index(drop=True)
+    # 只保留目標欄位與備轉容量率，剔除目標值缺漏的資料
     clean = df[["dt", TARGET_LOAD_COL, TARGET_SUPPLY_COL, RESERVE_RATE_COL]].copy()
     return clean.dropna(subset=[TARGET_LOAD_COL, TARGET_SUPPLY_COL]).reset_index(drop=True)
 
 
 def build_features(clean_df: pd.DataFrame) -> pd.DataFrame:
+    # 建立基礎特徵表與目標欄位
     feat = pd.DataFrame({
         "dt": clean_df["dt"],
         "y_load": clean_df[TARGET_LOAD_COL],
         "y_supply": clean_df[TARGET_SUPPLY_COL],
         "reserve_rate_actual": clean_df[RESERVE_RATE_COL],
     })
+    # 日曆基礎特徵
     feat["month"] = feat["dt"].dt.month
     feat["dow"] = feat["dt"].dt.dayofweek
     feat["is_weekend"] = (feat["dow"] >= 5).astype(int)
     feat["is_summer"] = feat["month"].isin([6, 7, 8, 9]).astype(int)
 
+    # 週期性三角函數編碼，保留首尾相鄰特性
     doy = feat["dt"].dt.dayofyear
     feat["sin_doy"] = np.sin(2 * np.pi * doy / 365.25)
     feat["cos_doy"] = np.cos(2 * np.pi * doy / 365.25)
@@ -143,10 +156,12 @@ def build_features(clean_df: pd.DataFrame) -> pd.DataFrame:
     feat["sup_roll_std_7"] = feat["y_supply"].shift(1).rolling(7).std()
     feat["sup_diff_1_7"] = feat["sup_lag_1"] - feat["sup_lag_7"]
 
+    # 移除建立 lag_14 後產生的前 14 筆缺漏值
     return feat.dropna().reset_index(drop=True)
 
 
 def calc_metrics(y_true, y_pred) -> dict:
+    # 計算迴歸評估指標：MAE、RMSE、MAPE(%) 與 R²
     y_true = np.asarray(y_true, dtype=float)
     y_pred = np.asarray(y_pred, dtype=float)
     return {
@@ -160,8 +175,10 @@ def calc_metrics(y_true, y_pred) -> dict:
 def train_and_select(train_df, test_df, feature_cols, target_col, naive_col, label):
     X_train, y_train = train_df[feature_cols], train_df[target_col]
     X_test, y_test = test_df[feature_cols], test_df[target_col]
+    # 使用 5 折時間序列交叉驗證（不打亂順序，避免未來資料洩漏）
     tscv = TimeSeriesSplit(n_splits=5)
 
+    # 先透過交叉驗證找出 Ridge 回歸最佳正規化係數 alpha
     best_alpha, best_cv = 10.0, float("inf")
     for alpha in [0.1, 1.0, 3.0, 10.0, 30.0, 50.0, 100.0]:
         pipe = make_pipeline(StandardScaler(), Ridge(alpha=alpha))
@@ -170,6 +187,7 @@ def train_and_select(train_df, test_df, feature_cols, target_col, naive_col, lab
             best_cv = cv_mae
             best_alpha = alpha
 
+    # 定義基準線 (Naive) 與 4 個候選機器學習模型
     candidates = {
         f"Naive ({naive_col})": None,
         f"Ridge (alpha={best_alpha})": make_pipeline(StandardScaler(), Ridge(alpha=best_alpha)),
@@ -181,6 +199,7 @@ def train_and_select(train_df, test_df, feature_cols, target_col, naive_col, lab
     rows, fitted, preds = [], {}, {}
     for name, model in candidates.items():
         if model is None:
+            # Naive 基準：直接拿 lag_7（或 sup_lag_7）當作預測值
             cv_scores = [
                 mean_absolute_error(y_train.iloc[va], X_train.iloc[va][naive_col])
                 for _, va in tscv.split(X_train)
@@ -188,6 +207,7 @@ def train_and_select(train_df, test_df, feature_cols, target_col, naive_col, lab
             cv_mae = float(np.mean(cv_scores))
             pred = test_df[naive_col].values
         else:
+            # 計算交叉驗證 MAE，再以完整訓練集擬合模型並預測測試集
             cv_mae = float(-cross_val_score(model, X_train, y_train, cv=tscv, scoring="neg_mean_absolute_error").mean())
             model.fit(X_train, y_train)
             pred = model.predict(X_test)
@@ -203,6 +223,7 @@ def train_and_select(train_df, test_df, feature_cols, target_col, naive_col, lab
             "Test_R2": m["R2"],
         })
 
+    # 排除 Naive 後，依據最低 CV_MAE 選出最佳模型
     metrics_df = pd.DataFrame(rows)
     ml_rows = metrics_df[~metrics_df["Model"].str.startswith("Naive")]
     best_row = ml_rows.sort_values("CV_MAE").iloc[0]
@@ -211,12 +232,14 @@ def train_and_select(train_df, test_df, feature_cols, target_col, naive_col, lab
     print(metrics_df.to_string(index=False))
     print(f"[選模] {label} 最佳模型: {best_name} | Test MAE={best_row['Test_MAE']:.2f}, R²={best_row['Test_R2']:.4f}")
 
+    # 計算最佳模型的排列特徵重要度（Permutation Importance）
     perm = permutation_importance(fitted[best_name], X_test, y_test, n_repeats=30, random_state=42, scoring="neg_mean_absolute_error")
     perm_imp = pd.Series(perm.importances_mean, index=feature_cols).sort_values(ascending=False)
     return best_name, fitted[best_name], best_row, rows, preds[best_name], perm_imp, metrics_df
 
 
 def make_scenario_presets(feat_df: pd.DataFrame) -> dict:
+    # 將單筆資料列轉成網頁介面預設情境字典
     def row_to_preset(row: pd.Series, note: str) -> dict:
         return {
             "date": row["dt"].strftime("%Y-%m-%d"),
@@ -235,15 +258,19 @@ def make_scenario_presets(feat_df: pd.DataFrame) -> dict:
             "note": note,
         }
 
+    # 挑選夏季高溫平日（夏月平日負載最高日）
     summer_wd = feat_df[(feat_df["is_summer"] == 1) & (feat_df["is_weekend"] == 0)]
     r_summer = summer_wd.loc[summer_wd["y_load"].idxmax()]
 
+    # 挑選冬季一般平日（最接近中位數的代表日）
     winter_wd = feat_df[(feat_df["month"].isin([12, 1, 2])) & (feat_df["is_weekend"] == 0) & (feat_df["y_load"] >= 2900)]
     r_winter = winter_wd.loc[(winter_wd["y_load"] - winter_wd["y_load"].median()).abs().idxmin()]
 
+    # 挑選夏季一般週末（7-8 月週末最接近中位數的代表日）
     wknd = feat_df[(feat_df["month"].isin([7, 8])) & (feat_df["is_weekend"] == 1)]
     r_wknd = wknd.loc[(wknd["y_load"] - wknd["y_load"].median()).abs().idxmin()]
 
+    # 以資料最後 14 日建立隔日預估情境（2026-11-30）
     last_row = feat_df.iloc[-1]
     latest_date = last_row["dt"] + pd.Timedelta(days=1)
     y_tail = feat_df["y_load"].values
@@ -274,6 +301,7 @@ def make_scenario_presets(feat_df: pd.DataFrame) -> dict:
 
 
 def plot_reports(clean_df, load_mdf, sup_mdf, test_df, load_name, load_pred, sup_name, sup_pred, load_imp):
+    # 建立輸出資料夾並統一圖表解析度
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     plt.rcParams["figure.dpi"] = 180
 
@@ -405,15 +433,18 @@ def plot_reports(clean_df, load_mdf, sup_mdf, test_df, load_name, load_pred, sup
 
 
 def main():
+    # 初始化圖表中文字型
     font_name = setup_chinese_font()
     print(f"[設定] 作業系統: {platform.system()} | 圖表中文字型: {font_name}")
 
+    # 讀取、清理資料、建立特徵，並依日期切分訓練集與測試集
     clean_df = load_and_clean_data(DATA_PATH)
     feat_df = build_features(clean_df)
     train_df = feat_df[feat_df["dt"] < SPLIT_DATE].copy()
     test_df = feat_df[feat_df["dt"] >= SPLIT_DATE].copy()
     print(f"[資料] 原始 {len(clean_df)} 筆 | 可用 {len(feat_df)} 筆 | 訓練 {len(train_df)} 筆 | 測試 {len(test_df)} 筆")
 
+    # 分別訓練與挑選「尖峰負載」與「淨尖峰供電能力」最佳模型
     load_name, load_model, load_best, load_rows, load_pred, load_imp, load_mdf = train_and_select(
         train_df, test_df, LOAD_FEATURE_COLS, "y_load", "lag_7", "尖峰負載"
     )
@@ -421,9 +452,11 @@ def main():
         train_df, test_df, SUPPLY_FEATURE_COLS, "y_supply", "sup_lag_7", "淨尖峰供電能力"
     )
 
+    # 儲存最佳模型檔
     joblib.dump(load_model, LOAD_MODEL_PATH)
     joblib.dump(sup_model, SUPPLY_MODEL_PATH)
 
+    # 匯出留出測試集的實際值、預測值與誤差供網頁回測使用
     err_df = test_df[["dt", "y_load", "y_supply", "reserve_rate_actual"]].copy()
     err_df["date"] = err_df["dt"].dt.strftime("%Y-%m-%d")
     err_df["pred_load"] = np.round(load_pred, 1)
@@ -433,6 +466,7 @@ def main():
     err_df["abs_error_load"] = np.abs(err_df["error_load"])
     err_df.drop(columns=["dt"]).to_csv(TEST_PRED_PATH, index=False, encoding="utf-8-sig")
 
+    # 整理並匯出模型中繼資訊與預設情境（model_meta.json）
     presets = make_scenario_presets(feat_df)
     meta = {
         "project_title": "台灣每日尖峰電力負載與供電能力雙模型預測系統",
@@ -467,6 +501,7 @@ def main():
     with open(META_PATH, "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
 
+    # 產出 6 張專題報告圖表
     plot_reports(clean_df, load_mdf, sup_mdf, test_df, load_name, load_pred, sup_name, sup_pred, load_imp)
     print(f"\n[完成] 已匯出: {LOAD_MODEL_PATH}, {SUPPLY_MODEL_PATH}, {META_PATH}, {TEST_PRED_PATH}, 以及 outputs/fig1~fig6.png")
 
